@@ -125,6 +125,7 @@ enum kvm_mode {
 #ifdef CONFIG_KVM
 enum kvm_mode kvm_get_mode(void);
 void kvm_force_disabled(void);
+bool kvm_emulates_nvtge(void);
 #else
 static inline enum kvm_mode kvm_get_mode(void) { return KVM_MODE_NONE; };
 static inline void kvm_force_disabled(void) { };

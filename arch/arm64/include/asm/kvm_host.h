@@ -126,6 +126,7 @@ enum kvm_mode {
 enum kvm_mode kvm_get_mode(void);
 void kvm_force_disabled(void);
 bool kvm_emulates_nvtge(void);
+bool kvm_forces_nvtge(void);
 #else
 static inline enum kvm_mode kvm_get_mode(void) { return KVM_MODE_NONE; };
 static inline void kvm_force_disabled(void) { };

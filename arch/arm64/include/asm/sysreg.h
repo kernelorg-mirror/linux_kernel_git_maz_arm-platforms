@@ -1209,6 +1209,17 @@
 } while (0)
 
 /*
+ * Write to sysreg if the value actually changes. Only use in cases
+ * where the cost of the write can be disproportionate, such as
+ * trapping caused by architectural warts.
+ */
+#define sysreg_cond_write(val, sysreg) do {				\
+	u64 __val = (val);						\
+	if (read_sysreg(sysreg) != __val)				\
+		write_sysreg(__val, sysreg);				\
+} while(0)
+
+/*
  * Modify bits in a sysreg. Bits in the clear mask are zeroed, then bits in the
  * set mask are set. Other bits are left as-is.
  */

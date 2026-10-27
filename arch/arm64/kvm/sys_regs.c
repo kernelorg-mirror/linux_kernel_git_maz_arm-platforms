@@ -1035,6 +1035,58 @@ static unsigned int pmu_visibility(const struct kvm_vcpu *vcpu,
 	return REG_HIDDEN;
 }
 
+static unsigned int trbe_visibility(const struct kvm_vcpu *vcpu,
+				    const struct sys_reg_desc *r)
+{
+	return kvm_trbe_enabled(vcpu->kvm) ? 0 : REG_HIDDEN;
+}
+
+static u64 reset_trbe(struct kvm_vcpu *vcpu, const struct sys_reg_desc *r)
+{
+	__vcpu_assign_sys_reg(vcpu, r->reg, 0);
+	return 0;
+}
+
+static int get_trbe(struct kvm_vcpu *vcpu, const struct sys_reg_desc *r,
+		    u64 *val)
+{
+	*val = __vcpu_sys_reg(vcpu, r->reg);
+	return 0;
+}
+
+static int set_trbe(struct kvm_vcpu *vcpu, const struct sys_reg_desc *r,
+		    u64 val)
+{
+	if (r->reg == TRBIDR_EL1)
+		return -EINVAL;
+
+	__vcpu_assign_sys_reg(vcpu, r->reg, val);
+	return 0;
+}
+
+static bool access_trbe(struct kvm_vcpu *vcpu, struct sys_reg_params *p,
+			const struct sys_reg_desc *r)
+{
+	if (!kvm_trbe_enabled(vcpu->kvm))
+		return undef_access(vcpu, p, r);
+
+	if (p->is_write) {
+		if (r->reg == TRBIDR_EL1)
+			return write_to_read_only(vcpu, p, r);
+		__vcpu_assign_sys_reg(vcpu, r->reg, p->regval);
+	} else {
+		p->regval = __vcpu_sys_reg(vcpu, r->reg);
+	}
+
+	return true;
+}
+
+#define TRBE_REG(name) { \
+	SYS_DESC(SYS_##name), .access = access_trbe, .reset = reset_trbe, \
+	.get_user = get_trbe, .set_user = set_trbe, \
+	.visibility = trbe_visibility, .reg = name, \
+}
+
 static u64 reset_pmu_reg(struct kvm_vcpu *vcpu, const struct sys_reg_desc *r)
 {
 	u64 mask = BIT(ARMV8_PMU_CYCLE_IDX);
@@ -3478,7 +3530,7 @@ static const struct sys_reg_desc sys_reg_descs[] = {
 	MTE_REG(GCR_EL1),
 
 	{ SYS_DESC(SYS_ZCR_EL1), NULL, reset_val, ZCR_EL1, 0, .visibility = sve_visibility },
-	{ SYS_DESC(SYS_TRFCR_EL1), undef_access },
+	TRBE_REG(TRFCR_EL1),
 	{ SYS_DESC(SYS_SMPRI_EL1), undef_access },
 	{ SYS_DESC(SYS_SMCR_EL1), undef_access },
 	{ SYS_DESC(SYS_TTBR0_EL1), access_vm_reg, reset_unknown, TTBR0_EL1 },
@@ -3535,6 +3587,14 @@ static const struct sys_reg_desc sys_reg_descs[] = {
 	{ SYS_DESC(SYS_PMBSR_EL1), undef_access },
 	{ SYS_DESC(SYS_PMSDSFR_EL1), undef_access },
 	/* PMBIDR_EL1 is not trapped */
+
+	TRBE_REG(TRBLIMITR_EL1),
+	TRBE_REG(TRBPTR_EL1),
+	TRBE_REG(TRBBASER_EL1),
+	TRBE_REG(TRBSR_EL1),
+	TRBE_REG(TRBMAR_EL1),
+	TRBE_REG(TRBTRG_EL1),
+	TRBE_REG(TRBIDR_EL1),
 
 	{ PMU_SYS_REG(PMINTENSET_EL1),
 	  .access = access_pminten, .reg = PMINTENSET_EL1,

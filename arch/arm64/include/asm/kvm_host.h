@@ -96,6 +96,8 @@ enum {
 	KVM_ARCH_FLAG_EXIT_SEA,
 	/* No further ID register changes possible */
 	KVM_ARCH_FLAG_ID_REGS_FINAL,
+	/* Guest owns the trace buffer when it runs */
+	KVM_ARCH_FLAG_TRBE_ENABLED,
 };
 
 struct vcpu_reset_state {
@@ -631,6 +633,16 @@ enum vcpu_sysreg {
 	CNTHCTL_EL2,	/* Counter-timer Hypervisor Control register */
 	ZCR_EL2,	/* SVE Control Register (EL2) */
 	HCR_EL2,	/* Hypervisor Control Register */
+
+	/* Trace Buffer Extension and trace filter registers */
+	TRBLIMITR_EL1,
+	TRBPTR_EL1,
+	TRBBASER_EL1,
+	TRBSR_EL1,
+	TRBMAR_EL1,
+	TRBTRG_EL1,
+	TRBIDR_EL1,
+	TRFCR_EL1,
 
 	/* Any VNCR-capable reg goes after this point */
 	MARKER(__VNCR_START__),
@@ -1255,6 +1267,9 @@ bool kvm_arm_vcpu_is_finalized(struct kvm_vcpu *vcpu);
 
 #define kvm_id_regs_final(kvm)						\
 	test_bit(KVM_ARCH_FLAG_ID_REGS_FINAL, &(kvm)->arch.flags)
+
+#define kvm_trbe_enabled(kvm)						\
+	test_bit(KVM_ARCH_FLAG_TRBE_ENABLED, &(kvm)->arch.flags)
 
 #define vcpu_on_unsupported_cpu(vcpu)					\
 	vcpu_get_flag(vcpu, ON_UNSUPPORTED_CPU)

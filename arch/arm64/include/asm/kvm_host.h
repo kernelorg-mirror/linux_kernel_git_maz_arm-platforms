@@ -1323,7 +1323,8 @@ u64 kvm_vcpu_apply_reg_masks(const struct kvm_vcpu *, enum vcpu_sysreg, u64);
 	do {								\
 		const struct kvm_cpu_context *ctxt = &(v)->arch.ctxt;	\
 		u64 __v = (val);					\
-		if (vcpu_has_nv((v)) && (r) >= __SANITISED_REG_START__)	\
+		if (!__is_defined(__KVM_NVHE_HYPERVISOR__) &&	\
+		    (r) >= __SANITISED_REG_START__)			\
 			__v = kvm_vcpu_apply_reg_masks((v), (r), __v);	\
 									\
 		ctxt_sys_reg(ctxt, (r)) = __v;				\
@@ -1334,7 +1335,8 @@ u64 kvm_vcpu_apply_reg_masks(const struct kvm_vcpu *, enum vcpu_sysreg, u64);
 		const struct kvm_cpu_context *ctxt = &(v)->arch.ctxt;	\
 		u64 __v = ctxt_sys_reg(ctxt, (r));			\
 		__v op (val);						\
-		if (vcpu_has_nv((v)) && (r) >= __SANITISED_REG_START__)	\
+		if (!__is_defined(__KVM_NVHE_HYPERVISOR__) &&	\
+		    (r) >= __SANITISED_REG_START__)			\
 			__v = kvm_vcpu_apply_reg_masks((v), (r), __v);	\
 									\
 		ctxt_sys_reg(ctxt, (r)) = __v;				\
@@ -1344,7 +1346,8 @@ u64 kvm_vcpu_apply_reg_masks(const struct kvm_vcpu *, enum vcpu_sysreg, u64);
 	({								\
 		const struct kvm_cpu_context *ctxt = &(v)->arch.ctxt;	\
 		u64 __v = ctxt_sys_reg(ctxt, (r));			\
-		if (vcpu_has_nv((v)) && (r) >= __SANITISED_REG_START__)	\
+		if (!__is_defined(__KVM_NVHE_HYPERVISOR__) &&	\
+		    (r) >= __SANITISED_REG_START__)			\
 			__v = kvm_vcpu_apply_reg_masks((v), (r), __v);	\
 		__v;							\
 	})
@@ -1781,6 +1784,8 @@ static inline bool kvm_arch_has_irq_bypass(void)
 void kvm_idregs_enforce_dependencies(struct kvm *kvm);
 void compute_fgu(struct kvm *kvm, enum fgt_group_id fgt);
 struct resx get_reg_fixed_bits(struct kvm *kvm, enum vcpu_sysreg reg);
+int kvm_init_trbe_sysregs(struct kvm *kvm);
+void kvm_set_trbe_sysreg_masks(struct kvm *kvm);
 void check_feature_map(void);
 void kvm_vcpu_load_fgt(struct kvm_vcpu *vcpu);
 

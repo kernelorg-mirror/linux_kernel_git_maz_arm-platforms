@@ -5,6 +5,7 @@
  */
 
 #include <linux/kvm_host.h>
+#include <linux/slab.h>
 #include <asm/kvm_emulate.h>
 #include <asm/kvm_nested.h>
 #include <asm/sysreg.h>
@@ -1395,6 +1396,83 @@ static const struct reg_bits_to_feat_map ich_hfgitr_feat_map[] = {
 static const DECLARE_FEAT_MAP_FGT(ich_hfgitr_desc, ich_hfgitr_masks,
 				  ich_hfgitr_feat_map, FEAT_GCIE);
 
+static const struct reg_bits_to_feat_map trblimitr_feat_map[] = {
+	NEEDS_FEAT(TRBLIMITR_EL1_XE, ID_AA64DFR0_EL1, ExtTrcBuff, IMP),
+	NEEDS_FEAT(TRBLIMITR_EL1_LIMIT_MASK |
+		   TRBLIMITR_EL1_nVM        |
+		   TRBLIMITR_EL1_TM_MASK    |
+		   TRBLIMITR_EL1_FM_MASK    |
+		   TRBLIMITR_EL1_E, FEAT_TRBE),
+	FORCE_RES0(TRBLIMITR_EL1_RES0),
+};
+static const DECLARE_FEAT_MAP(trblimitr_desc, TRBLIMITR_EL1,
+			      trblimitr_feat_map, FEAT_TRBE);
+
+static const struct reg_bits_to_feat_map trbptr_feat_map[] = {
+	NEEDS_FEAT(TRBPTR_EL1_PTR_MASK, FEAT_TRBE),
+};
+static const DECLARE_FEAT_MAP(trbptr_desc, TRBPTR_EL1,
+			      trbptr_feat_map, FEAT_TRBE);
+
+static const struct reg_bits_to_feat_map trbbaser_feat_map[] = {
+	NEEDS_FEAT(TRBBASER_EL1_BASE_MASK, FEAT_TRBE),
+	FORCE_RES0(TRBBASER_EL1_RES0),
+};
+static const DECLARE_FEAT_MAP(trbbaser_desc, TRBBASER_EL1,
+			      trbbaser_feat_map, FEAT_TRBE);
+
+static const struct reg_bits_to_feat_map trbsr_feat_map[] = {
+	NEEDS_FEAT(TRBSR_EL1_DAT, ID_AA64DFR0_EL1, ExtTrcBuff, IMP),
+	NEEDS_FEAT(TRBSR_EL1_MSS2_MASK |
+		   TRBSR_EL1_EC_MASK   |
+		   TRBSR_EL1_IRQ       |
+		   TRBSR_EL1_TRG       |
+		   TRBSR_EL1_WRAP      |
+		   TRBSR_EL1_EA        |
+		   TRBSR_EL1_S         |
+		   TRBSR_EL1_MSS_MASK, FEAT_TRBE),
+	FORCE_RES0(TRBSR_EL1_RES0),
+};
+static const DECLARE_FEAT_MAP(trbsr_desc, TRBSR_EL1,
+			      trbsr_feat_map, FEAT_TRBE);
+
+static const struct reg_bits_to_feat_map trbmar_feat_map[] = {
+	NEEDS_FEAT(TRBMAR_EL1_PAS_MASK, ID_AA64DFR0_EL1, ExtTrcBuff, IMP),
+	NEEDS_FEAT(TRBMAR_EL1_SH_MASK |
+		   TRBMAR_EL1_Attr_MASK, FEAT_TRBE),
+	FORCE_RES0(TRBMAR_EL1_RES0),
+};
+static const DECLARE_FEAT_MAP(trbmar_desc, TRBMAR_EL1,
+			      trbmar_feat_map, FEAT_TRBE);
+
+static const struct reg_bits_to_feat_map trbtrg_feat_map[] = {
+	NEEDS_FEAT(TRBTRG_EL1_TRG, FEAT_TRBE),
+	FORCE_RES0(TRBTRG_EL1_RES0),
+};
+static const DECLARE_FEAT_MAP(trbtrg_desc, TRBTRG_EL1,
+			      trbtrg_feat_map, FEAT_TRBE);
+
+static const struct reg_bits_to_feat_map trbidr_feat_map[] = {
+	NEEDS_FEAT(TRBIDR_EL1_MPAM_MASK, ID_AA64DFR0_EL1, ExtTrcBuff, IMP),
+	NEEDS_FEAT(TRBIDR_EL1_EA            |
+		   TRBIDR_EL1_AddrMode_MASK |
+		   TRBIDR_EL1_F             |
+		   TRBIDR_EL1_P             |
+		   TRBIDR_EL1_Align_MASK, FEAT_TRBE),
+	FORCE_RES0(TRBIDR_EL1_RES0),
+};
+static const DECLARE_FEAT_MAP(trbidr_desc, TRBIDR_EL1,
+			      trbidr_feat_map, FEAT_TRBE);
+
+static const struct reg_bits_to_feat_map trfcr_feat_map[] = {
+	NEEDS_FEAT(TRFCR_EL1_TS_MASK |
+		   TRFCR_EL1_ExTRE   |
+		   TRFCR_EL1_E0TRE, FEAT_TRF),
+	FORCE_RES0(TRFCR_EL1_RES0),
+};
+static const DECLARE_FEAT_MAP(trfcr_desc, TRFCR_EL1,
+			      trfcr_feat_map, FEAT_TRF);
+
 static void __init check_feat_map(const struct reg_bits_to_feat_map *map,
 				  int map_size, u64 resx, const char *str)
 {
@@ -1450,6 +1528,14 @@ void __init check_feature_map(void)
 	check_reg_desc(&ich_hfgrtr_desc);
 	check_reg_desc(&ich_hfgwtr_desc);
 	check_reg_desc(&ich_hfgitr_desc);
+	check_reg_desc(&trblimitr_desc);
+	check_reg_desc(&trbptr_desc);
+	check_reg_desc(&trbbaser_desc);
+	check_reg_desc(&trbsr_desc);
+	check_reg_desc(&trbmar_desc);
+	check_reg_desc(&trbtrg_desc);
+	check_reg_desc(&trbidr_desc);
+	check_reg_desc(&trfcr_desc);
 }
 
 static const struct reg_feat_map_desc *idreg_feat_maps[] = {
@@ -1635,6 +1721,30 @@ struct resx get_reg_fixed_bits(struct kvm *kvm, enum vcpu_sysreg reg)
 	struct resx resx;
 
 	switch (reg) {
+	case TRBLIMITR_EL1:
+		resx = compute_reg_resx_bits(kvm, &trblimitr_desc, 0, 0);
+		break;
+	case TRBPTR_EL1:
+		resx = compute_reg_resx_bits(kvm, &trbptr_desc, 0, 0);
+		break;
+	case TRBBASER_EL1:
+		resx = compute_reg_resx_bits(kvm, &trbbaser_desc, 0, 0);
+		break;
+	case TRBSR_EL1:
+		resx = compute_reg_resx_bits(kvm, &trbsr_desc, 0, 0);
+		break;
+	case TRBMAR_EL1:
+		resx = compute_reg_resx_bits(kvm, &trbmar_desc, 0, 0);
+		break;
+	case TRBTRG_EL1:
+		resx = compute_reg_resx_bits(kvm, &trbtrg_desc, 0, 0);
+		break;
+	case TRBIDR_EL1:
+		resx = compute_reg_resx_bits(kvm, &trbidr_desc, 0, 0);
+		break;
+	case TRFCR_EL1:
+		resx = compute_reg_resx_bits(kvm, &trfcr_desc, 0, 0);
+		break;
 	case HFGRTR_EL2:
 		resx = compute_reg_resx_bits(kvm, &hfgrtr_desc, 0, 0);
 		break;
@@ -1720,6 +1830,24 @@ struct resx get_reg_fixed_bits(struct kvm *kvm, enum vcpu_sysreg reg)
 	}
 
 	return resx;
+}
+
+int kvm_init_trbe_sysregs(struct kvm *kvm)
+{
+	kvm->arch.sysreg_masks = kzalloc_obj(*(kvm->arch.sysreg_masks),
+					     GFP_KERNEL_ACCOUNT);
+	if (!kvm->arch.sysreg_masks)
+		return -ENOMEM;
+
+	return 0;
+}
+
+void kvm_set_trbe_sysreg_masks(struct kvm *kvm)
+{
+	enum vcpu_sysreg reg;
+
+	for (reg = TRBLIMITR_EL1; reg <= TRFCR_EL1; reg++)
+		kvm_set_sysreg_resx(kvm, reg, get_reg_fixed_bits(kvm, reg));
 }
 
 static __always_inline struct fgt_masks *__fgt_reg_to_masks(enum vcpu_sysreg reg)

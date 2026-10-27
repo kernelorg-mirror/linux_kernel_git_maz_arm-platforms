@@ -5925,7 +5925,11 @@ Enum	11:8	EA
 	0b0001	IGNORE
 	0b0010	SERROR
 EndEnum
-Res0	7:6
+Enum	7:6	AddrMode
+	0b00	BOTH
+	0b01	VIRTUAL
+	0b10	PHYSICAL
+EndEnum
 Field	5	F
 Field	4	P
 Field	3:0	Align

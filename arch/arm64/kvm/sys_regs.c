@@ -1043,8 +1043,10 @@ static unsigned int trbe_visibility(const struct kvm_vcpu *vcpu,
 
 static u64 reset_trbe(struct kvm_vcpu *vcpu, const struct sys_reg_desc *r)
 {
-	__vcpu_assign_sys_reg(vcpu, r->reg, 0);
-	return 0;
+	u64 val = r->reg == TRBIDR_EL1 ? vcpu->kvm->arch.trbidr : 0;
+
+	__vcpu_assign_sys_reg(vcpu, r->reg, val);
+	return val;
 }
 
 static int get_trbe(struct kvm_vcpu *vcpu, const struct sys_reg_desc *r,
@@ -1054,13 +1056,26 @@ static int get_trbe(struct kvm_vcpu *vcpu, const struct sys_reg_desc *r,
 	return 0;
 }
 
+static void write_trbe(struct kvm_vcpu *vcpu, enum vcpu_sysreg reg, u64 val)
+{
+	/* The sysreg accessor applies the VM's RES0 constraints. */
+	__vcpu_assign_sys_reg(vcpu, reg, val);
+	if (reg != TRFCR_EL1)
+		return;
+
+	val = __vcpu_sys_reg(vcpu, reg);
+	if (SYS_FIELD_GET(TRFCR_EL1, TS, val) != TRFCR_EL1_TS_VIRTUAL)
+		__vcpu_rmw_sys_reg(vcpu, reg, &=,
+				   ~(TRFCR_EL1_ExTRE | TRFCR_EL1_E0TRE));
+}
+
 static int set_trbe(struct kvm_vcpu *vcpu, const struct sys_reg_desc *r,
 		    u64 val)
 {
 	if (r->reg == TRBIDR_EL1)
-		return -EINVAL;
+		return val == vcpu->kvm->arch.trbidr ? 0 : -EINVAL;
 
-	__vcpu_assign_sys_reg(vcpu, r->reg, val);
+	write_trbe(vcpu, r->reg, val);
 	return 0;
 }
 
@@ -1073,7 +1088,7 @@ static bool access_trbe(struct kvm_vcpu *vcpu, struct sys_reg_params *p,
 	if (p->is_write) {
 		if (r->reg == TRBIDR_EL1)
 			return write_to_read_only(vcpu, p, r);
-		__vcpu_assign_sys_reg(vcpu, r->reg, p->regval);
+		write_trbe(vcpu, r->reg, p->regval);
 	} else {
 		p->regval = __vcpu_sys_reg(vcpu, r->reg);
 	}
@@ -5428,6 +5443,8 @@ static void reset_vcpu_ftr_id_reg(struct kvm_vcpu *vcpu,
 void kvm_reset_sys_regs(struct kvm_vcpu *vcpu)
 {
 	struct kvm *kvm = vcpu->kvm;
+	bool first_init = !test_bit(KVM_ARCH_FLAG_ID_REGS_INITIALIZED,
+				    &kvm->arch.flags);
 	unsigned long i;
 
 	for (i = 0; i < ARRAY_SIZE(sys_reg_descs); i++) {
@@ -5448,6 +5465,8 @@ void kvm_reset_sys_regs(struct kvm_vcpu *vcpu)
 	}
 
 	set_bit(KVM_ARCH_FLAG_ID_REGS_INITIALIZED, &kvm->arch.flags);
+	if (first_init && kvm_trbe_enabled(kvm))
+		kvm_set_trbe_sysreg_masks(kvm);
 
 	if (kvm_vcpu_has_pmu(vcpu))
 		kvm_make_request(KVM_REQ_RELOAD_PMU, vcpu);

@@ -672,6 +672,22 @@ static void __trbe_enable_guest(struct kvm_vcpu *vcpu)
 		isb();
 }
 
+static void __trbe_capture_guest_status(struct kvm_vcpu *vcpu)
+{
+	const u64 sticky = TRBSR_EL1_TRG | TRBSR_EL1_WRAP;
+	u64 status = read_sysreg_s(SYS_TRBSR_EL1);
+	u64 shadow = __vcpu_sys_reg(vcpu, TRBSR_EL1);
+
+	/* Only hardware events update the guest's trapped status register. */
+	if (!(shadow & TRBSR_EL1_IRQ) && (status & ~sticky))
+		__vcpu_assign_sys_reg(vcpu, TRBSR_EL1,
+				      status | (shadow & sticky));
+	else if (status & sticky)
+		__vcpu_rmw_sys_reg(vcpu, TRBSR_EL1, |=, status & sticky);
+
+	write_sysreg_s(0, SYS_TRBSR_EL1);
+}
+
 static void __trbe_save_guest(struct kvm_vcpu *vcpu)
 {
 	u64 limit;
@@ -687,9 +703,9 @@ static void __trbe_save_guest(struct kvm_vcpu *vcpu)
 			      read_sysreg_s(SYS_TRBBASER_EL1));
 	__vcpu_assign_sys_reg(vcpu, TRBPTR_EL1,
 			      read_sysreg_s(SYS_TRBPTR_EL1));
+	__trbe_capture_guest_status(vcpu);
 	__vcpu_assign_sys_reg(vcpu, TRBTRG_EL1,
 			      read_sysreg_s(SYS_TRBTRG_EL1));
-	write_sysreg_s(0, SYS_TRBSR_EL1);
 }
 
 static void __trbe_switch_to_host(struct kvm_vcpu *vcpu)

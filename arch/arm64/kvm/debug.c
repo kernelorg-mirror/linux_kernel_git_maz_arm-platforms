@@ -15,6 +15,7 @@
 #include <asm/kvm_asm.h>
 #include <asm/kvm_arm.h>
 #include <asm/kvm_emulate.h>
+#include <kvm/arm_vgic.h>
 
 static int cpu_has_spe(u64 dfr0)
 {
@@ -274,12 +275,39 @@ void kvm_disable_trbe(void)
 }
 EXPORT_SYMBOL_GPL(kvm_disable_trbe);
 
+bool kvm_trbe_guest_irq_pending(void)
+{
+	struct kvm_vcpu *vcpu;
+
+	if (!has_vhe() || !is_kvm_arm_initialised())
+		return false;
+
+	vcpu = kvm_get_running_vcpu();
+	return vcpu && kvm_trbe_enabled(vcpu->kvm) &&
+	       (__vcpu_sys_reg(vcpu, TRBSR_EL1) & TRBSR_EL1_IRQ);
+}
+
+void kvm_trbe_update_state(struct kvm_vcpu *vcpu)
+{
+	if (!kvm_trbe_enabled(vcpu->kvm) ||
+	    unlikely(!irqchip_in_kernel(vcpu->kvm)))
+		return;
+
+	WARN_ON(kvm_vgic_inject_irq(vcpu->kvm, vcpu,
+				    vcpu->kvm->arch.trbe_irq,
+				    !!(__vcpu_sys_reg(vcpu, TRBSR_EL1) &
+				       TRBSR_EL1_IRQ),
+				    &vcpu->arch.ctxt.sys_regs[TRBSR_EL1]));
+}
+
 void kvm_tracing_set_el1_configuration(u64 trfcr_while_in_guest)
 {
 	if (skip_trbe_access(false))
 		return;
 
 	if (has_vhe()) {
+		*host_data_ptr(host_debug_state.trfcr_while_in_guest) =
+			trfcr_while_in_guest;
 		write_sysreg_s(trfcr_while_in_guest, SYS_TRFCR_EL12);
 		return;
 	}

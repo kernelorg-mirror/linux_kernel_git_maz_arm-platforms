@@ -1143,8 +1143,8 @@ static u64 cpu_prohibit_trace(void)
 static irqreturn_t arm_trbe_irq_handler(int irq, void *dev)
 {
 	struct perf_output_handle **handle_ptr = dev;
-	struct perf_output_handle *handle = *handle_ptr;
-	struct trbe_buf *buf = etm_perf_sink_config(handle);
+	struct perf_output_handle *handle;
+	struct trbe_buf *buf;
 	enum trbe_fault_action act;
 	u64 status;
 	bool truncated = false;
@@ -1156,8 +1156,15 @@ static irqreturn_t arm_trbe_irq_handler(int irq, void *dev)
 	 * If the pending IRQ was handled by update_buffer callback
 	 * we have nothing to do here.
 	 */
-	if (!is_trbe_irq(status))
+	if (!is_trbe_irq(status)) {
+		if (IS_BUILTIN(CONFIG_CORESIGHT_TRBE) &&
+		    kvm_trbe_guest_irq_pending())
+			return IRQ_HANDLED;
 		return IRQ_NONE;
+	}
+
+	handle = *handle_ptr;
+	buf = etm_perf_sink_config(handle);
 
 	/* Prohibit the CPU from tracing before we disable the TRBE */
 	trfcr = cpu_prohibit_trace();

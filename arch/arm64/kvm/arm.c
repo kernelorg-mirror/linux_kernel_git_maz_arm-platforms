@@ -123,6 +123,91 @@ static bool vgic_present, kvm_arm_initialised;
 
 static DEFINE_PER_CPU(unsigned char, kvm_hyp_initialized);
 
+static bool kvm_trbe_cpu_usable(int cpu, u64 *id)
+{
+	u64 dfr0;
+
+	if (!kvm_trbe_cpu_available(cpu, id, &dfr0))
+		return false;
+
+	/* The guest TRBIDR advertises both virtual and IPA buffer modes. */
+	return SYS_FIELD_GET(ID_AA64DFR0_EL1, TraceBuffer, dfr0) >=
+		ID_AA64DFR0_EL1_TraceBuffer_IMP &&
+	       SYS_FIELD_GET(ID_AA64DFR0_EL1, TraceFilt, dfr0) >=
+		ID_AA64DFR0_EL1_TraceFilt_IMP &&
+	       !(*id & TRBIDR_EL1_P) &&
+	       SYS_FIELD_GET(TRBIDR_EL1, AddrMode, *id) ==
+		TRBIDR_EL1_AddrMode_BOTH;
+}
+
+static bool kvm_trbe_host_available(void)
+{
+	u64 id;
+	int cpu;
+	bool found = false;
+
+	if (!IS_BUILTIN(CONFIG_CORESIGHT_TRBE) ||
+	    !has_vhe() || !vgic_present ||
+	    !cpus_have_final_cap(ARM64_HAS_FGT) ||
+	    cpus_have_final_cap(ARM64_WORKAROUND_TRBE_OVERWRITE_FILL_MODE) ||
+	    cpus_have_final_cap(ARM64_WORKAROUND_TRBE_WRITE_OUT_OF_RANGE) ||
+	    cpus_have_final_cap(ARM64_WORKAROUND_1902691))
+		return false;
+
+	cpus_read_lock();
+	for_each_online_cpu(cpu) {
+		if (kvm_trbe_cpu_usable(cpu, &id)) {
+			found = true;
+			break;
+		}
+	}
+	cpus_read_unlock();
+	return found;
+}
+
+static int kvm_arm_enable_trbe(struct kvm *kvm)
+{
+	u64 id, cpu_id;
+	int cpu, ret;
+
+	guard(mutex)(&kvm->lock);
+	if (kvm->created_vcpus)
+		return -EBUSY;
+	if (kvm_trbe_enabled(kvm))
+		return 0;
+	if (kvm->arch.vm_flavor != VM_VHE || !kvm_trbe_host_available())
+		return -EINVAL;
+
+	cpus_read_lock();
+	for_each_cpu(cpu, kvm->arch.supported_cpus) {
+		if (cpu_online(cpu) &&
+		    kvm_trbe_cpu_usable(cpu, &id))
+			break;
+	}
+	if (cpu >= nr_cpu_ids) {
+		cpus_read_unlock();
+		return -ENODEV;
+	}
+	ret = kvm_init_trbe_sysregs(kvm);
+	if (ret) {
+		cpus_read_unlock();
+		return ret;
+	}
+
+	/* v1 exposes alignment, but hides MPAM and external buffer modes. */
+	id &= TRBIDR_EL1_Align;
+	for_each_cpu(cpu, kvm->arch.supported_cpus) {
+		if (!cpu_online(cpu) ||
+		    !kvm_trbe_cpu_usable(cpu, &cpu_id) ||
+		    (cpu_id & TRBIDR_EL1_Align) != id)
+			cpumask_clear_cpu(cpu, kvm->arch.supported_cpus);
+	}
+	kvm->arch.trbidr = id;
+	set_bit(KVM_ARCH_FLAG_TRBE_ENABLED, &kvm->arch.flags);
+	cpus_read_unlock();
+	return 0;
+}
+
 bool is_kvm_arm_initialised(void)
 {
 	return kvm_arm_initialised;
@@ -145,6 +230,11 @@ int kvm_vm_ioctl_enable_cap(struct kvm *kvm,
 		return -EINVAL;
 
 	switch (cap->cap) {
+	case KVM_CAP_ARM_TRBE:
+		if (cap->args[0] || cap->args[1] || cap->args[2] || cap->args[3])
+			break;
+		r = kvm_arm_enable_trbe(kvm);
+		break;
 	case KVM_CAP_ARM_NISV_TO_USER:
 		r = 0;
 		set_bit(KVM_ARCH_FLAG_RETURN_NISV_IO_ABORT_TO_USER,
@@ -409,6 +499,9 @@ int kvm_vm_ioctl_check_extension(struct kvm *kvm, long ext)
 		return 0;
 
 	switch (ext) {
+	case KVM_CAP_ARM_TRBE:
+		r = kvm_trbe_host_available();
+		break;
 	case KVM_CAP_IRQCHIP:
 		r = vgic_present;
 		break;
@@ -811,10 +904,15 @@ static void pkvm_vcpu_load(struct kvm_vcpu *vcpu)
 
 void kvm_arch_vcpu_load(struct kvm_vcpu *vcpu, int cpu)
 {
+	u64 id;
+
 	vcpu->cpu = cpu;
 	vcpu->arch.vcpu_ops->vcpu_load(vcpu);
 
-	if (!cpumask_test_cpu(cpu, vcpu->kvm->arch.supported_cpus))
+	if (!cpumask_test_cpu(cpu, vcpu->kvm->arch.supported_cpus) ||
+	    (kvm_trbe_enabled(vcpu->kvm) &&
+	     (!kvm_trbe_cpu_usable(cpu, &id) ||
+	      (id & TRBIDR_EL1_Align) != vcpu->kvm->arch.trbidr)))
 		vcpu_set_on_unsupported_cpu(vcpu);
 
 	vcpu->arch.pid = pid_nr(vcpu->pid);
@@ -1070,6 +1168,15 @@ int kvm_arch_vcpu_run_pid_change(struct kvm_vcpu *vcpu)
 		 * first time on this VM.
 		 */
 		ret = kvm_vgic_map_resources(kvm);
+		if (ret)
+			return ret;
+	}
+
+	if (kvm_trbe_enabled(kvm)) {
+		if (kvm->arch.trbe_irq < 0)
+			return -EINVAL;
+		ret = kvm_vgic_set_owner(vcpu, kvm->arch.trbe_irq,
+					 &vcpu->arch.ctxt.sys_regs[TRBSR_EL1]);
 		if (ret)
 			return ret;
 	}
@@ -1794,6 +1901,10 @@ static int kvm_vcpu_init_check_features(struct kvm_vcpu *vcpu,
 	/* Strict PMUv3 UAPI requires PMUv3. */
 	if (test_bit(KVM_ARM_VCPU_PMU_V3_STRICT, &features) &&
 	    !test_bit(KVM_ARM_VCPU_PMU_V3, &features))
+		return -EINVAL;
+
+	if (kvm_trbe_enabled(vcpu->kvm) &&
+	    test_bit(KVM_ARM_VCPU_HAS_EL2, &features))
 		return -EINVAL;
 
 	if (!test_bit(KVM_ARM_VCPU_EL1_32BIT, &features))

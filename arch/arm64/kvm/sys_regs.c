@@ -2292,6 +2292,15 @@ static u64 sanitise_id_aa64dfr0_el1(const struct kvm_vcpu *vcpu, u64 val)
 	/* Hide BRBE from guests */
 	val &= ~ID_AA64DFR0_EL1_BRBE_MASK;
 
+	/* External trace buffers are not part of the guest TRBE model. */
+	val &= ~ID_AA64DFR0_EL1_ExtTrcBuff_MASK;
+	val &= ~ID_AA64DFR0_EL1_TraceBuffer_MASK;
+	val &= ~ID_AA64DFR0_EL1_TraceFilt_MASK;
+	if (kvm_trbe_enabled(vcpu->kvm)) {
+		val |= SYS_FIELD_PREP_ENUM(ID_AA64DFR0_EL1, TraceBuffer, IMP);
+		val |= SYS_FIELD_PREP_ENUM(ID_AA64DFR0_EL1, TraceFilt, IMP);
+	}
+
 	return val;
 }
 

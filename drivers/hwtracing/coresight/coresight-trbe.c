@@ -1303,6 +1303,8 @@ static void arm_trbe_enable_cpu(void *info)
 
 	trbe_reset_local(cpudata);
 	enable_percpu_irq(drvdata->irq, IRQ_TYPE_NONE);
+	if (IS_BUILTIN(CONFIG_CORESIGHT_TRBE))
+		kvm_trbe_register_cpu(read_sysreg_s(SYS_TRBIDR_EL1));
 }
 
 static void arm_trbe_disable_cpu(void *info)
@@ -1310,6 +1312,8 @@ static void arm_trbe_disable_cpu(void *info)
 	struct trbe_drvdata *drvdata = info;
 	struct trbe_cpudata *cpudata = this_cpu_ptr(drvdata->cpudata);
 
+	if (IS_BUILTIN(CONFIG_CORESIGHT_TRBE))
+		kvm_trbe_unregister_cpu();
 	disable_percpu_irq(drvdata->irq);
 	trbe_reset_local(cpudata);
 }

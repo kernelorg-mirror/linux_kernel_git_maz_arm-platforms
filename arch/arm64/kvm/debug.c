@@ -23,6 +23,42 @@ static int cpu_has_spe(u64 dfr0)
 	       !(read_sysreg_s(SYS_PMBIDR_EL1) & PMBIDR_EL1_P);
 }
 
+struct kvm_trbe_cpu {
+	u64 id;
+	bool available;
+};
+
+static DEFINE_PER_CPU(struct kvm_trbe_cpu, kvm_trbe_cpu);
+
+void kvm_trbe_register_cpu(u64 id)
+{
+	struct kvm_trbe_cpu *cpu = this_cpu_ptr(&kvm_trbe_cpu);
+
+	WRITE_ONCE(cpu->id, id);
+	/* Publish the CPU only after the PPI and its metadata are ready. */
+	smp_store_release(&cpu->available, true);
+}
+
+void kvm_trbe_unregister_cpu(void)
+{
+	struct kvm_trbe_cpu *cpu = this_cpu_ptr(&kvm_trbe_cpu);
+
+	/* Withdraw the CPU before the physical PPI is disabled. */
+	smp_store_release(&cpu->available, false);
+}
+
+bool kvm_trbe_cpu_available(int cpu, u64 *id)
+{
+	struct kvm_trbe_cpu *data = per_cpu_ptr(&kvm_trbe_cpu, cpu);
+
+	/* Pair with registration before reading the CPU's metadata. */
+	if (!smp_load_acquire(&data->available))
+		return false;
+
+	*id = READ_ONCE(data->id);
+	return true;
+}
+
 /**
  * kvm_arm_setup_mdcr_el2 - configure vcpu mdcr_el2 value
  *

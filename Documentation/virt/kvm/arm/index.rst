@@ -13,4 +13,5 @@ ARM
    pkvm
    pvtime
    ptp_kvm
+   trbe
    vcpu-features

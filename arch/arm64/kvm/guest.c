@@ -924,6 +924,30 @@ int kvm_arm_vcpu_arch_set_attr(struct kvm_vcpu *vcpu,
 	int ret;
 
 	switch (attr->group) {
+	case KVM_ARM_VCPU_TRBE_CTRL: {
+		int irq;
+
+		if (!kvm_trbe_enabled(vcpu->kvm))
+			return -ENXIO;
+		if (attr->attr != KVM_ARM_VCPU_TRBE_IRQ)
+			return -ENXIO;
+		if (get_user(irq, (int __user *)(long)attr->addr))
+			return -EFAULT;
+
+		guard(mutex)(&vcpu->kvm->arch.config_lock);
+		if (kvm_vm_has_ran_once(vcpu->kvm))
+			return -EBUSY;
+		if (!irqchip_in_kernel(vcpu->kvm) ||
+		    !vgic_initialized(vcpu->kvm) ||
+		    !irq_is_ppi(vcpu->kvm, irq))
+			return -EINVAL;
+		if (vcpu->kvm->arch.trbe_irq >= 0 &&
+		    vcpu->kvm->arch.trbe_irq != irq)
+			return -EBUSY;
+
+		vcpu->kvm->arch.trbe_irq = irq;
+		return 0;
+	}
 	case KVM_ARM_VCPU_PMU_V3_CTRL:
 		mutex_lock(&vcpu->kvm->arch.config_lock);
 		ret = kvm_arm_pmu_v3_set_attr(vcpu, attr);
@@ -949,6 +973,14 @@ int kvm_arm_vcpu_arch_get_attr(struct kvm_vcpu *vcpu,
 	int ret;
 
 	switch (attr->group) {
+	case KVM_ARM_VCPU_TRBE_CTRL: {
+		int irq = vcpu->kvm->arch.trbe_irq;
+
+		if (!kvm_trbe_enabled(vcpu->kvm) ||
+		    attr->attr != KVM_ARM_VCPU_TRBE_IRQ || irq < 0)
+			return -ENXIO;
+		return put_user(irq, (int __user *)(long)attr->addr);
+	}
 	case KVM_ARM_VCPU_PMU_V3_CTRL:
 		ret = kvm_arm_pmu_v3_get_attr(vcpu, attr);
 		break;
@@ -972,6 +1004,9 @@ int kvm_arm_vcpu_arch_has_attr(struct kvm_vcpu *vcpu,
 	int ret;
 
 	switch (attr->group) {
+	case KVM_ARM_VCPU_TRBE_CTRL:
+		return kvm_trbe_enabled(vcpu->kvm) &&
+		       attr->attr == KVM_ARM_VCPU_TRBE_IRQ ? 0 : -ENXIO;
 	case KVM_ARM_VCPU_PMU_V3_CTRL:
 		ret = kvm_arm_pmu_v3_has_attr(vcpu, attr);
 		break;

@@ -248,6 +248,7 @@ int kvm_arch_init_vm(struct kvm *kvm, unsigned long type)
 		return -EINVAL;
 
 	mutex_init(&kvm->arch.config_lock);
+	kvm->arch.trbe_irq = -1;
 
 #ifdef CONFIG_LOCKDEP
 	/* Clue in lockdep that the config_lock must be taken inside kvm->lock */

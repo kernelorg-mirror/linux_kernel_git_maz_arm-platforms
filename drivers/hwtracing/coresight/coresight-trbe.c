@@ -1304,7 +1304,8 @@ static void arm_trbe_enable_cpu(void *info)
 	trbe_reset_local(cpudata);
 	enable_percpu_irq(drvdata->irq, IRQ_TYPE_NONE);
 	if (IS_BUILTIN(CONFIG_CORESIGHT_TRBE))
-		kvm_trbe_register_cpu(read_sysreg_s(SYS_TRBIDR_EL1));
+		kvm_trbe_register_cpu(read_sysreg_s(SYS_TRBIDR_EL1),
+				      read_sysreg(id_aa64dfr0_el1));
 }
 
 static void arm_trbe_disable_cpu(void *info)

@@ -25,16 +25,18 @@ static int cpu_has_spe(u64 dfr0)
 
 struct kvm_trbe_cpu {
 	u64 id;
+	u64 dfr0;
 	bool available;
 };
 
 static DEFINE_PER_CPU(struct kvm_trbe_cpu, kvm_trbe_cpu);
 
-void kvm_trbe_register_cpu(u64 id)
+void kvm_trbe_register_cpu(u64 id, u64 dfr0)
 {
 	struct kvm_trbe_cpu *cpu = this_cpu_ptr(&kvm_trbe_cpu);
 
 	WRITE_ONCE(cpu->id, id);
+	WRITE_ONCE(cpu->dfr0, dfr0);
 	/* Publish the CPU only after the PPI and its metadata are ready. */
 	smp_store_release(&cpu->available, true);
 }
@@ -47,7 +49,7 @@ void kvm_trbe_unregister_cpu(void)
 	smp_store_release(&cpu->available, false);
 }
 
-bool kvm_trbe_cpu_available(int cpu, u64 *id)
+bool kvm_trbe_cpu_available(int cpu, u64 *id, u64 *dfr0)
 {
 	struct kvm_trbe_cpu *data = per_cpu_ptr(&kvm_trbe_cpu, cpu);
 
@@ -56,6 +58,7 @@ bool kvm_trbe_cpu_available(int cpu, u64 *id)
 		return false;
 
 	*id = READ_ONCE(data->id);
+	*dfr0 = READ_ONCE(data->dfr0);
 	return true;
 }
 

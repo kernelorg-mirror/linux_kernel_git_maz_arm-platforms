@@ -1571,9 +1571,9 @@ void kvm_enable_trbe(void);
 void kvm_disable_trbe(void);
 bool kvm_trbe_guest_irq_pending(void);
 void kvm_trbe_update_state(struct kvm_vcpu *vcpu);
-void kvm_trbe_register_cpu(u64 id);
+void kvm_trbe_register_cpu(u64 id, u64 dfr0);
 void kvm_trbe_unregister_cpu(void);
-bool kvm_trbe_cpu_available(int cpu, u64 *id);
+bool kvm_trbe_cpu_available(int cpu, u64 *id, u64 *dfr0);
 void kvm_tracing_set_el1_configuration(u64 trfcr_while_in_guest);
 #else
 static inline void kvm_set_pmu_events(u64 set, struct perf_event_attr *attr) {}
@@ -1586,9 +1586,12 @@ static inline void kvm_enable_trbe(void) {}
 static inline void kvm_disable_trbe(void) {}
 static inline bool kvm_trbe_guest_irq_pending(void) { return false; }
 static inline void kvm_trbe_update_state(struct kvm_vcpu *vcpu) {}
-static inline void kvm_trbe_register_cpu(u64 id) {}
+static inline void kvm_trbe_register_cpu(u64 id, u64 dfr0) {}
 static inline void kvm_trbe_unregister_cpu(void) {}
-static inline bool kvm_trbe_cpu_available(int cpu, u64 *id) { return false; }
+static inline bool kvm_trbe_cpu_available(int cpu, u64 *id, u64 *dfr0)
+{
+	return false;
+}
 static inline void kvm_tracing_set_el1_configuration(u64 trfcr_while_in_guest) {}
 #endif
 

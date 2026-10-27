@@ -1790,6 +1790,11 @@ static void __compute_hdfgwtr(struct kvm_vcpu *vcpu)
 {
 	__compute_fgt(vcpu, HDFGWTR_EL2);
 
+	if (kvm_trbe_enabled(vcpu->kvm))
+		*vcpu_fgt(vcpu, HDFGWTR_EL2) |=
+			HDFGWTR_EL2_TRBSR_EL1 |
+			HDFGWTR_EL2_TRBMAR_EL1;
+
 	if (is_hyp_ctxt(vcpu))
 		*vcpu_fgt(vcpu, HDFGWTR_EL2) |= HDFGWTR_EL2_MDSCR_EL1;
 }
@@ -1829,6 +1834,11 @@ void kvm_vcpu_load_fgt(struct kvm_vcpu *vcpu)
 	__compute_hfgwtr(vcpu);
 	__compute_fgt(vcpu, HFGITR_EL2);
 	__compute_fgt(vcpu, HDFGRTR_EL2);
+	if (kvm_trbe_enabled(vcpu->kvm))
+		*vcpu_fgt(vcpu, HDFGRTR_EL2) |=
+			HDFGRTR_EL2_TRBSR_EL1 |
+			HDFGRTR_EL2_TRBMAR_EL1 |
+			HDFGRTR_EL2_TRBIDR_EL1;
 	__compute_hdfgwtr(vcpu);
 	__compute_fgt(vcpu, HAFGRTR_EL2);
 

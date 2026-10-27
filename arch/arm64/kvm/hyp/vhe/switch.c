@@ -605,6 +605,117 @@ static bool fixup_guest_exit(struct kvm_vcpu *vcpu, u64 *exit_code)
 	return __fixup_guest_exit(vcpu, exit_code, hyp_exit_handlers);
 }
 
+static void __trbe_drain_and_disable(u64 limit)
+{
+	/* Trace generation was stopped before reaching this point. */
+	isb();
+	tsb_csync();
+	dsb(nsh);
+	if (!(limit & TRBLIMITR_EL1_E))
+		return;
+
+	write_sysreg_s(limit & ~TRBLIMITR_EL1_E, SYS_TRBLIMITR_EL1);
+	if (cpus_have_final_cap(ARM64_WORKAROUND_2064142)) {
+		tsb_csync();
+		dsb(nsh);
+	}
+	isb();
+}
+
+static void __trbe_switch_to_guest(struct kvm_vcpu *vcpu)
+{
+	typeof(*host_data_ptr(host_debug_state)) *host =
+		host_data_ptr(host_debug_state);
+	u64 mdcr;
+
+	if (!kvm_trbe_enabled(vcpu->kvm))
+		return;
+
+	host->trfcr_el1 = read_sysreg_s(SYS_TRFCR_EL1);
+	write_sysreg_s(host->trfcr_el1 & ~(TRFCR_EL1_ExTRE | TRFCR_EL1_E0TRE),
+		       SYS_TRFCR_EL1);
+	host->trblimitr_el1 = read_sysreg_s(SYS_TRBLIMITR_EL1);
+	__trbe_drain_and_disable(host->trblimitr_el1);
+
+	host->trbbaser_el1 = read_sysreg_s(SYS_TRBBASER_EL1);
+	host->trbptr_el1 = read_sysreg_s(SYS_TRBPTR_EL1);
+	host->trbsr_el1 = read_sysreg_s(SYS_TRBSR_EL1);
+	host->trbmar_el1 = read_sysreg_s(SYS_TRBMAR_EL1);
+	host->trbtrg_el1 = read_sysreg_s(SYS_TRBTRG_EL1);
+
+	mdcr = vcpu->arch.mdcr_el2 | MDCR_EL2_E2TB_MASK;
+	write_sysreg(mdcr, mdcr_el2);
+	isb();
+
+	write_sysreg_s(__vcpu_sys_reg(vcpu, TRBBASER_EL1), SYS_TRBBASER_EL1);
+	write_sysreg_s(__vcpu_sys_reg(vcpu, TRBPTR_EL1), SYS_TRBPTR_EL1);
+	/* Guest status is emulated; start with a clear physical status. */
+	write_sysreg_s(0, SYS_TRBSR_EL1);
+	write_sysreg_s(__vcpu_sys_reg(vcpu, TRBMAR_EL1), SYS_TRBMAR_EL1);
+	write_sysreg_s(__vcpu_sys_reg(vcpu, TRBTRG_EL1), SYS_TRBTRG_EL1);
+	write_sysreg_s(__vcpu_sys_reg(vcpu, TRBLIMITR_EL1) & ~TRBLIMITR_EL1_E,
+		       SYS_TRBLIMITR_EL1);
+}
+
+static void __trbe_enable_guest(struct kvm_vcpu *vcpu)
+{
+	if (!kvm_trbe_enabled(vcpu->kvm))
+		return;
+
+	write_sysreg_s(__vcpu_sys_reg(vcpu, TRFCR_EL1) &
+		       *host_data_ptr(host_debug_state.trfcr_while_in_guest),
+		       SYS_TRFCR_EL12);
+	isb();
+	write_sysreg_s(__vcpu_sys_reg(vcpu, TRBLIMITR_EL1), SYS_TRBLIMITR_EL1);
+	isb();
+	if (cpus_have_final_cap(ARM64_WORKAROUND_2038923))
+		isb();
+}
+
+static void __trbe_save_guest(struct kvm_vcpu *vcpu)
+{
+	u64 limit;
+
+	if (!kvm_trbe_enabled(vcpu->kvm))
+		return;
+
+	write_sysreg_s(0, SYS_TRFCR_EL12);
+	limit = read_sysreg_s(SYS_TRBLIMITR_EL1);
+	__vcpu_assign_sys_reg(vcpu, TRBLIMITR_EL1, limit);
+	__trbe_drain_and_disable(limit);
+	__vcpu_assign_sys_reg(vcpu, TRBBASER_EL1,
+			      read_sysreg_s(SYS_TRBBASER_EL1));
+	__vcpu_assign_sys_reg(vcpu, TRBPTR_EL1,
+			      read_sysreg_s(SYS_TRBPTR_EL1));
+	__vcpu_assign_sys_reg(vcpu, TRBTRG_EL1,
+			      read_sysreg_s(SYS_TRBTRG_EL1));
+	write_sysreg_s(0, SYS_TRBSR_EL1);
+}
+
+static void __trbe_switch_to_host(struct kvm_vcpu *vcpu)
+{
+	typeof(*host_data_ptr(host_debug_state)) *host =
+		host_data_ptr(host_debug_state);
+
+	if (!kvm_trbe_enabled(vcpu->kvm))
+		return;
+
+	write_sysreg(vcpu->arch.mdcr_el2, mdcr_el2);
+	isb();
+	write_sysreg_s(host->trbbaser_el1, SYS_TRBBASER_EL1);
+	write_sysreg_s(host->trbptr_el1, SYS_TRBPTR_EL1);
+	write_sysreg_s(host->trbsr_el1, SYS_TRBSR_EL1);
+	write_sysreg_s(host->trbmar_el1, SYS_TRBMAR_EL1);
+	write_sysreg_s(host->trbtrg_el1, SYS_TRBTRG_EL1);
+	write_sysreg_s(host->trblimitr_el1, SYS_TRBLIMITR_EL1);
+	isb();
+	if (cpus_have_final_cap(ARM64_WORKAROUND_2038923))
+		isb();
+	write_sysreg_s(host->trfcr_el1, SYS_TRFCR_EL1);
+	write_sysreg_s(host->trfcr_while_in_guest, SYS_TRFCR_EL12);
+	isb();
+}
+
 /* Switch to the guest for VHE systems running in EL2 */
 static int __kvm_vcpu_run_vhe(struct kvm_vcpu *vcpu)
 {
@@ -618,6 +729,7 @@ static int __kvm_vcpu_run_vhe(struct kvm_vcpu *vcpu)
 	fpsimd_lazy_switch_to_guest(vcpu);
 
 	sysreg_save_host_state_vhe(host_ctxt);
+	__trbe_switch_to_guest(vcpu);
 
 	/*
 	 * Note that ARM erratum 1165522 requires us to configure both stage 1
@@ -631,6 +743,7 @@ static int __kvm_vcpu_run_vhe(struct kvm_vcpu *vcpu)
 
 	sysreg_restore_guest_state_vhe(guest_ctxt);
 	__debug_switch_to_guest(vcpu);
+	__trbe_enable_guest(vcpu);
 
 	do {
 		/* Jump in the fire! */
@@ -639,6 +752,7 @@ static int __kvm_vcpu_run_vhe(struct kvm_vcpu *vcpu)
 		/* And we're baaack! */
 	} while (fixup_guest_exit(vcpu, &exit_code));
 
+	__trbe_save_guest(vcpu);
 	sysreg_save_guest_state_vhe(guest_ctxt);
 
 	__deactivate_traps(vcpu);
@@ -646,6 +760,7 @@ static int __kvm_vcpu_run_vhe(struct kvm_vcpu *vcpu)
 	sysreg_restore_host_state_vhe(host_ctxt);
 
 	__debug_switch_to_host(vcpu);
+	__trbe_switch_to_host(vcpu);
 
 	/*
 	 * Ensure that all system register writes above have taken effect

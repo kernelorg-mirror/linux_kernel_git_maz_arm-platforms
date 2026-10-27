@@ -128,10 +128,10 @@ static void __trace_switch_to_guest(void)
 {
 	/* Unsupported with TRBE so disable */
 	if (host_data_test_flag(TRBE_ENABLED))
-		*host_data_ptr(trfcr_while_in_guest) = 0;
+		*host_data_ptr(host_debug_state.trfcr_while_in_guest) = 0;
 
 	__trace_do_switch(host_data_ptr(host_debug_state.trfcr_el1),
-			  *host_data_ptr(trfcr_while_in_guest));
+			  *host_data_ptr(host_debug_state.trfcr_while_in_guest));
 	__trace_drain_and_disable();
 }
 
@@ -152,7 +152,7 @@ static void __trace_switch_to_host(void)
 		}
 	}
 
-	__trace_do_switch(host_data_ptr(trfcr_while_in_guest),
+	__trace_do_switch(host_data_ptr(host_debug_state.trfcr_while_in_guest),
 			  *host_data_ptr(host_debug_state.trfcr_el1));
 }
 

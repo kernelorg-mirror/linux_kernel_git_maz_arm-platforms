@@ -881,13 +881,17 @@ struct kvm_host_data {
 		/* Self-hosted trace */
 		u64 trfcr_el1;
 		u64 trblimitr_el1;
+		u64 trbptr_el1;
+		u64 trbbaser_el1;
+		u64 trbsr_el1;
+		u64 trbmar_el1;
+		u64 trbtrg_el1;
+		/* Guest trace filter selected by the host */
+		u64 trfcr_while_in_guest;
 		/* Values of trap registers for the host before guest entry. */
 		u64 mdcr_el2;
 		u64 brbcr_el1;
 	} host_debug_state;
-
-	/* Guest trace filter value */
-	u64 trfcr_while_in_guest;
 
 	/* Number of programmable event counters (PMCR_EL0.N) for this CPU */
 	unsigned int nr_event_counters;

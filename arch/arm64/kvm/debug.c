@@ -284,7 +284,8 @@ void kvm_tracing_set_el1_configuration(u64 trfcr_while_in_guest)
 		return;
 	}
 
-	*host_data_ptr(trfcr_while_in_guest) = trfcr_while_in_guest;
+	*host_data_ptr(host_debug_state.trfcr_while_in_guest) =
+		trfcr_while_in_guest;
 	if (read_sysreg_s(SYS_TRFCR_EL1) != trfcr_while_in_guest)
 		host_data_set_flag(EL1_TRACING_CONFIGURED);
 	else

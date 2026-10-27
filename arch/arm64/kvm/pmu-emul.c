@@ -1106,9 +1106,21 @@ static int kvm_arm_pmu_v3_set_pmu(struct kvm_vcpu *vcpu, int pmu_id)
 				ret = -EBUSY;
 				break;
 			}
+			if (kvm_trbe_enabled(kvm) &&
+			    !cpumask_intersects(kvm->arch.supported_cpus,
+						&arm_pmu->supported_cpus)) {
+				ret = -EINVAL;
+				break;
+			}
 
 			kvm_arm_set_pmu(kvm, arm_pmu);
-			cpumask_copy(kvm->arch.supported_cpus, &arm_pmu->supported_cpus);
+			if (kvm_trbe_enabled(kvm))
+				cpumask_and(kvm->arch.supported_cpus,
+					    kvm->arch.supported_cpus,
+					    &arm_pmu->supported_cpus);
+			else
+				cpumask_copy(kvm->arch.supported_cpus,
+					     &arm_pmu->supported_cpus);
 
 			/*
 			 * Since a specific PMU is explicitly selected,

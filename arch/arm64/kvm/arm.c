@@ -626,7 +626,18 @@ void kvm_arch_vcpu_destroy(struct kvm_vcpu *vcpu)
 
 void kvm_arch_vcpu_blocking(struct kvm_vcpu *vcpu)
 {
-
+	/*
+	 * Sync back the state of the GIC CPU interface so that we have
+	 * the latest PMR and group enables. This ensures that
+	 * kvm_arch_vcpu_runnable has up-to-date data to decide whether
+	 * we have pending interrupts, e.g. when determining if the
+	 * vCPU should block. This assumes that doing kvm_vgic_put()
+	 * twice due to schedule() is idempotent.
+	 *
+	 * For the same reason, we want to tell GICv4 that we need
+	 * doorbells to be signalled, should an interrupt become pending.
+	 */
+	kvm_vgic_put(vcpu);
 }
 
 void kvm_arch_vcpu_unblocking(struct kvm_vcpu *vcpu)
@@ -806,6 +817,11 @@ static void pkvm_vcpu_load(struct kvm_vcpu *vcpu)
 
 void kvm_arch_vcpu_load(struct kvm_vcpu *vcpu, int cpu)
 {
+	if (vcpu->scheduled_out) {
+		/* We could be resuming from WFI, update the tracking */
+		vcpu_clear_flag(vcpu, IN_WFI);
+		vcpu_clear_flag(vcpu, IN_WFIT);
+	}
 	vcpu->cpu = cpu;
 	vcpu->arch.vcpu_ops->vcpu_load(vcpu);
 
@@ -1199,28 +1215,8 @@ static void kvm_vcpu_sleep(struct kvm_vcpu *vcpu)
  */
 void kvm_vcpu_wfi(struct kvm_vcpu *vcpu)
 {
-	/*
-	 * Sync back the state of the GIC CPU interface so that we have
-	 * the latest PMR and group enables. This ensures that
-	 * kvm_arch_vcpu_runnable has up-to-date data to decide whether
-	 * we have pending interrupts, e.g. when determining if the
-	 * vCPU should block.
-	 *
-	 * For the same reason, we want to tell GICv4 that we need
-	 * doorbells to be signalled, should an interrupt become pending.
-	 */
-	preempt_disable();
 	vcpu_set_flag(vcpu, IN_WFI);
-	kvm_vgic_put(vcpu);
-	preempt_enable();
-
 	kvm_vcpu_halt(vcpu);
-	vcpu_clear_flag(vcpu, IN_WFIT);
-
-	preempt_disable();
-	vcpu_clear_flag(vcpu, IN_WFI);
-	kvm_vgic_load(vcpu);
-	preempt_enable();
 }
 
 static int kvm_vcpu_suspend(struct kvm_vcpu *vcpu)

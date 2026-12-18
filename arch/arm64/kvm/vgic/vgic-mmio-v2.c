@@ -19,7 +19,11 @@
  *
  * Revision 1: Report GICv2 interrupts as group 0 instead of group 1
  * Revision 2: Interrupt groups are guest-configurable and signaled using
- * 	       their configured groups.
+ * 	       their configured groups. G0 enable also controls G1, and G1
+ * 	       is never visible in GICD_CTLR.
+ * Revision 3: Same as Revision 2.
+ * Revision 4: Both group enable bits are independently configurable, and
+ *	       are correctly reflected in GICD_CTLR.
  */
 
 static_assert(KVM_VGIC_G0EN == GICD_EnableGrp0);
@@ -33,7 +37,9 @@ static unsigned long vgic_mmio_read_v2_misc(struct kvm_vcpu *vcpu,
 
 	switch (addr & 0x0c) {
 	case GIC_DIST_CTRL:
-		value = vgic->enabled ? GICD_ENABLE : 0;
+		value = vgic->enabled & GICD_EnableGrp0;
+		if (vgic->implementation_rev >= KVM_VGIC_IMP_REV_4)
+			value |= vgic->enabled & GICD_EnableGrp1;
 		break;
 	case GIC_DIST_CTR:
 		value = vgic->nr_spis + VGIC_NR_PRIVATE_IRQS;
@@ -57,13 +63,15 @@ static void vgic_mmio_write_v2_misc(struct kvm_vcpu *vcpu,
 				    unsigned long val)
 {
 	struct vgic_dist *dist = &vcpu->kvm->arch.vgic;
-	bool was_enabled = dist->enabled;
+	u8 was_enabled = dist->enabled;
 
 	switch (addr & 0x0c) {
 	case GIC_DIST_CTRL:
-		if (val & GICD_EnableGrp0)
-			dist->enabled = GICD_EnableGrp0 | GICD_EnableGrp1;
-		if (!was_enabled && dist->enabled)
+		dist->enabled = val & (GICD_EnableGrp1 | GICD_EnableGrp0);
+		if (dist->implementation_rev < KVM_VGIC_IMP_REV_4 &&
+		    (dist->enabled & GICD_EnableGrp0))
+			dist->enabled |= GICD_EnableGrp1;
+		if (was_enabled != dist->enabled)
 			vgic_kick_vcpus(vcpu->kvm);
 		break;
 	case GIC_DIST_CTR:

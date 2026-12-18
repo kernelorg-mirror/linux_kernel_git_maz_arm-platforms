@@ -371,6 +371,7 @@ int vgic_v4_put(struct kvm_vcpu *vcpu)
 int vgic_v4_load(struct kvm_vcpu *vcpu)
 {
 	struct its_vpe *vpe = &vcpu->arch.vgic_cpu.vgic_v3.its_vpe;
+	u8 grpen = vcpu->kvm->arch.vgic.enabled;
 	int err;
 
 	if (!vgic_supports_direct_irqs(vcpu->kvm))
@@ -386,7 +387,11 @@ int vgic_v4_load(struct kvm_vcpu *vcpu)
 	if (err)
 		return err;
 
-	err = its_make_vpe_resident(vpe, false, vcpu->kvm->arch.vgic.enabled);
+	/* Keep the pre-rev-4 behaviour of only G1 being functionnal */
+	if (vcpu->kvm->arch.vgic.implementation_rev < KVM_VGIC_IMP_REV_4)
+		grpen &= ~KVM_VGIC_G0EN;
+
+	err = its_make_vpe_resident(vpe, grpen & KVM_VGIC_G0EN, grpen & KVM_VGIC_G1EN);
 	if (err)
 		return err;
 

@@ -80,7 +80,11 @@ bool vgic_supports_direct_sgis(struct kvm *kvm)
  * The Revision field in the IIDR have the following meanings:
  *
  * Revision 2: Interrupt groups are guest-configurable and signaled using
- * 	       their configured groups.
+ * 	       their configured groups. G1 enable also controls G0, and G0
+ * 	       is never visible in GICD_CTLR. G0 vSGIs do not work.
+ * Revision 3: GICR_CTLR.{IR,CES,RWP} are supported
+ * Revision 4: Both group enable bits are independently configurable, and
+ *	       are correctly reflected in GICD_CTLR. G0 vSGIs are functionnal.
  */
 
 static unsigned long vgic_mmio_read_v3_misc(struct kvm_vcpu *vcpu,
@@ -91,8 +95,9 @@ static unsigned long vgic_mmio_read_v3_misc(struct kvm_vcpu *vcpu,
 
 	switch (addr & 0x0c) {
 	case GICD_CTLR:
-		if (vgic->enabled)
-			value |= GICD_CTLR_ENABLE_SS_G1;
+		value |= vgic->enabled & GICD_CTLR_ENABLE_SS_G1;
+		if (vgic->implementation_rev >= KVM_VGIC_IMP_REV_4)
+			value |= vgic->enabled & GICD_CTLR_ENABLE_SS_G0;
 		value |= GICD_CTLR_ARE_NS | GICD_CTLR_DS;
 		if (vgic->nassgireq)
 			value |= GICD_CTLR_nASSGIreq;
@@ -131,15 +136,18 @@ static void vgic_mmio_write_v3_misc(struct kvm_vcpu *vcpu,
 
 	switch (addr & 0x0c) {
 	case GICD_CTLR: {
-		bool was_enabled, is_hwsgi;
+		u8 was_enabled;
+		bool is_hwsgi;
 
 		mutex_lock(&vcpu->kvm->arch.config_lock);
 
 		was_enabled = dist->enabled;
 		is_hwsgi = dist->nassgireq;
 
-		if (val & GICD_CTLR_ENABLE_SS_G1)
-			dist->enabled = GICD_CTLR_ENABLE_SS_G1 | GICD_CTLR_ENABLE_SS_G0;
+		dist->enabled = val & (GICD_CTLR_ENABLE_SS_G1 | GICD_CTLR_ENABLE_SS_G0);
+		if (dist->implementation_rev < KVM_VGIC_IMP_REV_4 &&
+		    (dist->enabled & GICD_CTLR_ENABLE_SS_G1))
+			dist->enabled |= GICD_CTLR_ENABLE_SS_G0;
 
 		/* Not a GICv4.1? No HW SGIs */
 		if (!vgic_supports_direct_sgis(vcpu->kvm))
@@ -156,11 +164,12 @@ static void vgic_mmio_write_v3_misc(struct kvm_vcpu *vcpu,
 		if (is_hwsgi != dist->nassgireq)
 			vgic_v4_configure_vsgis(vcpu->kvm);
 
-		if (vgic_supports_direct_sgis(vcpu->kvm) &&
-		    was_enabled != dist->enabled)
-			__vgic_reload(vcpu->kvm);
-		else if (!was_enabled && dist->enabled)
-			vgic_kick_vcpus(vcpu->kvm);
+		if (was_enabled != dist->enabled) {
+			if (vgic_supports_direct_sgis(vcpu->kvm))
+				__vgic_reload(vcpu->kvm);
+			else
+				vgic_kick_vcpus(vcpu->kvm);
+		}
 
 		mutex_unlock(&vcpu->kvm->arch.config_lock);
 		break;
@@ -214,8 +223,10 @@ static int vgic_mmio_uaccess_write_v3_misc(struct kvm_vcpu *vcpu,
 		if (!vgic_supports_direct_sgis(vcpu->kvm))
 			val &= ~GICD_CTLR_nASSGIreq;
 
-		if (val & GICD_CTLR_ENABLE_SS_G1)
-			dist->enabled = GICD_CTLR_ENABLE_SS_G1 | GICD_CTLR_ENABLE_SS_G0;
+		dist->enabled = val & (GICD_CTLR_ENABLE_SS_G1 | GICD_CTLR_ENABLE_SS_G0);
+		if (dist->implementation_rev < KVM_VGIC_IMP_REV_4 &&
+		    (dist->enabled | GICD_CTLR_ENABLE_SS_G1))
+			dist->enabled |= GICD_CTLR_ENABLE_SS_G0;
 		dist->nassgireq = val & GICD_CTLR_nASSGIreq;
 		return 0;
 	}

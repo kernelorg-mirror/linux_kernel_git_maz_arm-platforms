@@ -22,6 +22,9 @@
  * 	       their configured groups.
  */
 
+static_assert(KVM_VGIC_G0EN == GICD_EnableGrp0);
+static_assert(KVM_VGIC_G1EN == GICD_EnableGrp1);
+
 static unsigned long vgic_mmio_read_v2_misc(struct kvm_vcpu *vcpu,
 					    gpa_t addr, unsigned int len)
 {
@@ -58,7 +61,8 @@ static void vgic_mmio_write_v2_misc(struct kvm_vcpu *vcpu,
 
 	switch (addr & 0x0c) {
 	case GIC_DIST_CTRL:
-		dist->enabled = val & GICD_ENABLE;
+		if (val & GICD_EnableGrp0)
+			dist->enabled = GICD_EnableGrp0 | GICD_EnableGrp1;
 		if (!was_enabled && dist->enabled)
 			vgic_kick_vcpus(vcpu->kvm);
 		break;

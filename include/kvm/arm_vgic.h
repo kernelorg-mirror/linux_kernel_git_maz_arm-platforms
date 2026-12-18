@@ -536,8 +536,10 @@ struct vgic_dist {
 		struct list_head rd_regions;
 	};
 
-	/* distributor enabled */
-	bool			enabled;
+	/* distributor group enables */
+#define	KVM_VGIC_G0EN		BIT(0)
+#define	KVM_VGIC_G1EN		BIT(1)
+	u8			enabled;
 
 	/* Supports SGIs without active state */
 	bool			nassgicap;

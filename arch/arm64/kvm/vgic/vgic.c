@@ -384,6 +384,11 @@ static void vgic_sort_ap_list(struct kvm_vcpu *vcpu)
 	lockdep_assert_held(&vgic_cpu->ap_list_lock);
 
 	vgic_get_vmcr(vcpu, &info.vmcr);
+
+	/* Further gate the signalling with the group enables */
+	info.vmcr.grpen0 &= (vcpu->kvm->arch.vgic.enabled & KVM_VGIC_G0EN);
+	info.vmcr.grpen1 &= (vcpu->kvm->arch.vgic.enabled & KVM_VGIC_G1EN);
+
 	list_sort(&info, &vgic_cpu->ap_list_head, vgic_irq_cmp);
 }
 
@@ -947,6 +952,13 @@ static void summarize_ap_list(struct kvm_vcpu *vcpu,
 	}
 }
 
+static bool group_enabled(struct kvm *kvm, struct vgic_irq *irq)
+{
+	u8 grpen = kvm->arch.vgic.enabled;
+
+	return irq->group ? (grpen & KVM_VGIC_G1EN) : (grpen & KVM_VGIC_G0EN);
+}
+
 /*
  * Dealing with LR overflow is close to black magic -- dress accordingly.
  *
@@ -1045,7 +1057,8 @@ static void vgic_flush_lr_state(struct kvm_vcpu *vcpu)
 
 	list_for_each_entry(irq, &vgic_cpu->ap_list_head, ap_list) {
 		scoped_guard(raw_spinlock,  &irq->irq_lock) {
-			if (likely(vgic_target_oracle(irq) == vcpu)) {
+			if (likely(group_enabled(vcpu->kvm, irq) &&
+				   vgic_target_oracle(irq) == vcpu)) {
 				vgic_populate_lr(vcpu, irq, count++);
 				if (count == kvm_vgic_global_state.nr_lr) {
 					vgic_get_irq_ref(irq);

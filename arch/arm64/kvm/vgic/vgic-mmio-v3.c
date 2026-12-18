@@ -18,6 +18,9 @@
 #include "vgic.h"
 #include "vgic-mmio.h"
 
+static_assert(KVM_VGIC_G0EN == GICD_CTLR_ENABLE_SS_G0);
+static_assert(KVM_VGIC_G1EN == GICD_CTLR_ENABLE_SS_G1);
+
 /* extract @num bytes at @offset bytes offset in data */
 unsigned long extract_bytes(u64 data, unsigned int offset,
 			    unsigned int num)
@@ -135,7 +138,8 @@ static void vgic_mmio_write_v3_misc(struct kvm_vcpu *vcpu,
 		was_enabled = dist->enabled;
 		is_hwsgi = dist->nassgireq;
 
-		dist->enabled = val & GICD_CTLR_ENABLE_SS_G1;
+		if (val & GICD_CTLR_ENABLE_SS_G1)
+			dist->enabled = GICD_CTLR_ENABLE_SS_G1 | GICD_CTLR_ENABLE_SS_G0;
 
 		/* Not a GICv4.1? No HW SGIs */
 		if (!vgic_supports_direct_sgis(vcpu->kvm))
@@ -210,7 +214,8 @@ static int vgic_mmio_uaccess_write_v3_misc(struct kvm_vcpu *vcpu,
 		if (!vgic_supports_direct_sgis(vcpu->kvm))
 			val &= ~GICD_CTLR_nASSGIreq;
 
-		dist->enabled = val & GICD_CTLR_ENABLE_SS_G1;
+		if (val & GICD_CTLR_ENABLE_SS_G1)
+			dist->enabled = GICD_CTLR_ENABLE_SS_G1 | GICD_CTLR_ENABLE_SS_G0;
 		dist->nassgireq = val & GICD_CTLR_nASSGIreq;
 		return 0;
 	}

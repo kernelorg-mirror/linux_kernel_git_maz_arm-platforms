@@ -1940,8 +1940,10 @@ static int vgic_its_create(struct kvm_device *dev, u32 type)
 	 * Reject creation of a GICv3 ITS if:
 	 * - The VM already has a VGIC other than GICv3.
 	 * - An existing ITS requires a VGIC model other than GICv3.
+	 * - The VM has already started running
 	 */
 	if ((irqchip_in_kernel(dev->kvm) && !vgic_is_v3(dev->kvm)) ||
+	    kvm_vm_has_ran_once(dev->kvm) ||
 	    (dev->kvm->arch.vgic.its_model &&
 	     dev->kvm->arch.vgic.its_model != KVM_DEV_TYPE_ARM_VGIC_V3)) {
 		mutex_unlock(&dev->kvm->arch.config_lock);

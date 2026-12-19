@@ -380,8 +380,8 @@ static void gicv3_dist_init(void)
 	gicv3_gicd_wait_for_rwp();
 
 	/* Finally, enable the distributor globally with ARE */
-	writel(GICD_CTLR_ARE_NS | GICD_CTLR_ENABLE_G1A |
-			GICD_CTLR_ENABLE_G1, GICD_BASE_GVA + GICD_CTLR);
+	writel(GICD_CTLR_ARE_NS | GICD_CTLR_ENABLE_SS_G0 |
+	       GICD_CTLR_ENABLE_SS_G1, GICD_BASE_GVA + GICD_CTLR);
 	gicv3_gicd_wait_for_rwp();
 }
 

@@ -512,7 +512,7 @@ struct vgic_dist {
 #define KVM_VGIC_IMP_REV_2	2 /* GICv2 restorable groups */
 #define KVM_VGIC_IMP_REV_3	3 /* GICv3 GICR_CTLR.{IR,CES,RWP} */
 #define KVM_VGIC_IMP_REV_4	4 /* GICv{2,3} GICR_CTLR.EnableGrp{0,1} supported*/
-#define KVM_VGIC_IMP_REV_LATEST	KVM_VGIC_IMP_REV_3
+#define KVM_VGIC_IMP_REV_LATEST	KVM_VGIC_IMP_REV_4
 
 	/* Userspace can write to GICv2 IGROUPR */
 	bool			v2_groups_user_writable;

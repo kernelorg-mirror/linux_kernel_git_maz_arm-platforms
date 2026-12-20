@@ -154,7 +154,9 @@ static void print_dist_state(struct seq_file *s, struct vgic_dist *dist,
 	seq_printf(s, "nr_spis:\t%d\n", dist->nr_spis);
 	if (v3)
 		seq_printf(s, "nr_lpis:\t%d\n", vgic_count_lpis(kvm));
-	seq_printf(s, "enabled:\t%d\n", dist->enabled);
+	seq_printf(s, "Groups enabled:\t%s/%s\n",
+		   dist->enabled & KVM_VGIC_G0EN ? "G0" : "-",
+		   dist->enabled & KVM_VGIC_G1EN ? "G1" : "-");
 	seq_printf(s, "\n");
 
 	seq_printf(s, "P=pending_latch, L=line_level, A=active\n");

@@ -157,6 +157,7 @@ static void print_dist_state(struct seq_file *s, struct vgic_dist *dist,
 	seq_printf(s, "Groups enabled:\t%s/%s\n",
 		   dist->enabled & KVM_VGIC_G0EN ? "G0" : "-",
 		   dist->enabled & KVM_VGIC_G1EN ? "G1" : "-");
+	seq_printf(s, "Implementation: %d\n", dist->implementation_rev);
 	seq_printf(s, "\n");
 
 	seq_printf(s, "P=pending_latch, L=line_level, A=active\n");

@@ -855,6 +855,8 @@ static void guest_code_group_en(struct test_args *args, int cpuid)
 
 	gic_set_eoi_split(0);
 	gic_set_priority_mask(CPU_PRIO_MASK);
+	write_sysreg_s(0, SYS_ICC_IGRPEN0_EL1);
+	isb();
 	/* SGI0 is G0, which is disabled */
 	gic_irq_set_group(0, 0);
 
